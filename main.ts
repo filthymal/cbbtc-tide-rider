@@ -16,7 +16,10 @@
 //     95% of equity (never past the position-weight cap).
 //   Exit, the whole position, on the first of:
 //     - trend break: EMA(30) below EMA(150) and momentum below -0.12%;
-//     - hard stop: the close 3% under the position's average cost;
+//     - hard stop: the close 3% under the position's average cost — but
+//       once the position has run 2.5% into profit, the stop rises to just
+//       above breakeven, so a proven winner can no longer round-trip into
+//       a loser after fees;
 //     - trailing lock-in: after running at least 1% into profit, the close
 //       3.5% under the highest close since entry.
 //   A refused exit is simply re-decided on the next bar, because every rule
@@ -33,6 +36,8 @@ const ENTRY_MOMENTUM = 0.0008;
 const EXIT_MOMENTUM = -0.0012;
 const STAKE_FRACTION = 0.95;
 const HARD_STOP = 0.97;
+const BREAKEVEN_ARM = 1.025;
+const BREAKEVEN_FLOOR = 1.001;
 const TRAIL_ARM = 1.01;
 const TRAIL_DROP = 0.965;
 const COOLDOWN_BARS = 45;
@@ -102,7 +107,10 @@ function onBatch(state: BarsState, batch: Batch): OrderInput[] {
       if (close > s.peakSinceEntry) s.peakSinceEntry = close;
       const entryRaw = entryPriceRaw(state, symbol, held.qty, held.cost);
       const trendBreak = s.emaFast < s.emaSlow && momentum < EXIT_MOMENTUM;
-      const hardStop = entryRaw > 0 && close <= entryRaw * HARD_STOP;
+      const stopLevel = entryRaw > 0 && s.peakSinceEntry >= entryRaw * BREAKEVEN_ARM
+        ? entryRaw * BREAKEVEN_FLOOR
+        : entryRaw * HARD_STOP;
+      const hardStop = entryRaw > 0 && close <= stopLevel;
       const trailing = entryRaw > 0 && s.peakSinceEntry >= entryRaw * TRAIL_ARM && close <= s.peakSinceEntry * TRAIL_DROP;
       if (trendBreak || hardStop || trailing) {
         orders.push({ side: 'sell', symbol, qty: held.qty, max_slippage_bps: MAX_SLIPPAGE_BPS });
